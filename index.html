@@ -1,0 +1,1479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Cell Arena — 2D Growth-Arena Game</title>
+  <style>
+    :root {
+      --background: #090d16;
+      --foreground: #f8fafc;
+      --muted-foreground: #94a3b8;
+      --card: #0f172a;
+      --card-border: rgba(148, 163, 184, 0.22);
+      --border: rgba(148, 163, 184, 0.28);
+      --primary: #38bdf8;
+      --primary-foreground: #04131c;
+    }
+    html.light {
+      --background: #f4f6fb;
+      --foreground: #0f172a;
+      --muted-foreground: #475569;
+      --card: #ffffff;
+      --card-border: rgba(15, 23, 42, 0.14);
+      --border: rgba(15, 23, 42, 0.2);
+      --primary: #2563eb;
+      --primary-foreground: #ffffff;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--background);
+      color: var(--foreground);
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: none;
+    }
+    #arena-shell {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      content-visibility: auto;
+      contain-intrinsic-size: auto 100vw auto 100vh;
+    }
+    #game-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: crosshair;
+    }
+    .hud-glass {
+      background: color-mix(in srgb, var(--card) 82%, transparent);
+      border: 1px solid var(--card-border);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .hud-stats {
+      pointer-events: none;
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-size: 12px;
+    }
+    .hud-card {
+      border-radius: 12px;
+      padding: 8px 12px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+      min-width: 148px;
+    }
+    .hud-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .hud-row + .hud-row { margin-top: 3px; }
+    .hud-label { color: var(--muted-foreground); font-weight: 500; }
+    .hud-val {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      color: var(--foreground);
+    }
+    .hud-val.bold { font-weight: 600; }
+    .hud-val.muted { color: var(--muted-foreground); }
+    .hud-right {
+      position: fixed;
+      top: 12px;
+      right: 12px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .hud-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .hud-btn {
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--foreground);
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.12s ease;
+    }
+    .hud-btn:hover { opacity: 0.9; }
+    .hud-btn:active { transform: scale(0.96); }
+    .leaderboard {
+      pointer-events: none;
+      border-radius: 12px;
+      padding: 8px 12px;
+      width: 176px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.14);
+    }
+    .leaderboard-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 5px;
+      margin-bottom: 5px;
+      border-bottom: 1px solid var(--card-border);
+      font-weight: 600;
+    }
+    .leaderboard-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .leaderboard-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .leaderboard-item.is-player { color: var(--primary); font-weight: 600; }
+    .leaderboard-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hud-hint {
+      pointer-events: none;
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      z-index: 10;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      border-radius: 12px;
+      padding: 6px 12px;
+      font-size: 12px;
+      color: var(--muted-foreground);
+    }
+    .hud-hint strong { color: var(--foreground); font-weight: 600; }
+    @media (min-width: 640px) {
+      .hud-hint { display: flex; }
+      .leaderboard { width: 188px; }
+    }
+    .overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      background: color-mix(in srgb, var(--background) 50%, transparent);
+      backdrop-filter: blur(4px);
+      -webkit-backdrop-filter: blur(4px);
+      transition: opacity 0.2s ease;
+    }
+    .overlay.hidden-overlay {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .modal-card {
+      border-radius: 18px;
+      padding: 24px;
+      max-width: 380px;
+      width: 100%;
+      border: 1px solid var(--border);
+      text-align: center;
+      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.32);
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 3px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      background: color-mix(in srgb, var(--primary) 16%, transparent);
+      color: var(--primary);
+    }
+    .modal-title {
+      margin: 6px 0 4px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .modal-sub {
+      margin: 0;
+      font-size: 13px;
+      line-height: 1.5;
+      color: var(--muted-foreground);
+    }
+    .end-stats {
+      display: none;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .end-stats.visible { display: grid; }
+    .end-stat-box {
+      border-radius: 12px;
+      padding: 8px;
+      background: color-mix(in srgb, var(--background) 65%, transparent);
+      border: 1px solid var(--card-border);
+    }
+    .end-stat-label { font-size: 11px; color: var(--muted-foreground); }
+    .end-stat-val {
+      margin-top: 2px;
+      font-size: 15px;
+      font-weight: 700;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .rules-box {
+      text-align: left;
+      font-size: 12px;
+      line-height: 1.45;
+      color: var(--muted-foreground);
+      background: color-mix(in srgb, var(--background) 55%, transparent);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .rules-box.hidden { display: none; }
+    .rule-item { display: flex; align-items: flex-start; gap: 8px; }
+    .rule-item strong { color: var(--foreground); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 4px; flex-shrink: 0; }
+    .dot-green { background: #34d399; }
+    .dot-red { background: #fb7185; }
+    .dot-blue { background: #38bdf8; }
+    .play-btn {
+      width: 100%;
+      border: none;
+      border-radius: 12px;
+      padding: 11px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      background: var(--primary);
+      color: var(--primary-foreground);
+      cursor: pointer;
+      transition: opacity 0.15s ease, transform 0.12s ease;
+    }
+    .play-btn:hover { opacity: 0.94; }
+    .play-btn:active { transform: scale(0.98); }
+  </style>
+</head>
+<body>
+  <div id="arena-shell">
+    <canvas id="game-canvas" aria-label="Cell Arena 2D growth game"></canvas>
+
+    <!-- Top-Left Stats HUD -->
+    <div id="hud-stats" class="hud-stats">
+      <div class="hud-glass hud-card">
+        <div class="hud-row">
+          <span class="hud-label">Mass</span>
+          <span id="stat-mass" class="hud-val bold">484</span>
+        </div>
+        <div class="hud-row">
+          <span class="hud-label">Radius</span>
+          <span id="stat-radius" class="hud-val">22.0</span>
+        </div>
+        <div class="hud-row">
+          <span class="hud-label">Speed</span>
+          <span id="stat-speed" class="hud-val">315</span>
+        </div>
+        <div class="hud-row">
+          <span class="hud-label">Zoom</span>
+          <span id="stat-zoom" class="hud-val muted">1.00×</span>
+        </div>
+      </div>
+
+      <div class="hud-glass hud-card" style="padding: 6px 12px;">
+        <div class="hud-row">
+          <span class="hud-label">Absorbed</span>
+          <span id="stat-kills" class="hud-val bold">0</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top-Right Leaderboard & Controls -->
+    <div class="hud-right">
+      <div class="hud-actions">
+        <button id="btn-theme" type="button" class="hud-glass hud-btn" title="Toggle Light / Dark Theme">Light</button>
+        <button id="btn-pause" type="button" class="hud-glass hud-btn" title="Pause / Resume (P)">Pause</button>
+        <button id="btn-restart" type="button" class="hud-glass hud-btn" title="Restart (R)">Restart</button>
+      </div>
+
+      <div id="hud-leaderboard" class="hud-glass leaderboard">
+        <div class="leaderboard-head">
+          <span>Leaderboard</span>
+          <span id="stat-rank" class="hud-val muted">#—</span>
+        </div>
+        <ol id="leaderboard-list" class="leaderboard-list"></ol>
+      </div>
+    </div>
+
+    <!-- Bottom-Left Subtle Controls Hint -->
+    <div id="hud-hint" class="hud-glass hud-hint">
+      <span>Move: <strong>Mouse / WASD</strong></span>
+      <span style="opacity:0.4">•</span>
+      <span>Boost: <strong>Space / Click</strong></span>
+      <span style="opacity:0.4">•</span>
+      <span>Consume: <strong>+12% R</strong></span>
+    </div>
+
+    <!-- Center Start / Pause / Game Over Overlay -->
+    <div id="overlay" class="overlay">
+      <div class="hud-glass modal-card">
+        <div>
+          <span id="overlay-badge" class="badge">4000 × 4000 Arena</span>
+          <h1 id="overlay-title" class="modal-title">Cell Arena</h1>
+          <p id="overlay-subtitle" class="modal-sub">
+            Graze pellets to grow, outmaneuver giants, and absorb cells at least 12% smaller than you.
+          </p>
+        </div>
+
+        <div id="overlay-stats" class="end-stats">
+          <div class="end-stat-box">
+            <div class="end-stat-label">Peak R</div>
+            <div id="end-peak-r" class="end-stat-val">22</div>
+          </div>
+          <div class="end-stat-box">
+            <div class="end-stat-label">Absorbed</div>
+            <div id="end-kills" class="end-stat-val">0</div>
+          </div>
+          <div class="end-stat-box">
+            <div class="end-stat-label">Time</div>
+            <div id="end-time" class="end-stat-val">0:00</div>
+          </div>
+        </div>
+
+        <div id="overlay-rules" class="rules-box">
+          <div class="rule-item">
+            <span class="dot dot-green"></span>
+            <span><strong>Edible ring:</strong> targets ≥12% smaller can be absorbed.</span>
+          </div>
+          <div class="rule-item">
+            <span class="dot dot-red"></span>
+            <span><strong>Danger ring:</strong> giants ≥12% larger can absorb you.</span>
+          </div>
+          <div class="rule-item">
+            <span class="dot dot-blue"></span>
+            <span><strong>Boost (Space / Click):</strong> eject a tiny spore for speed.</span>
+          </div>
+        </div>
+
+        <button id="btn-play" type="button" class="play-btn">Enter Arena</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // ============================================================
+      // Core Constants
+      // ============================================================
+      const WORLD_SIZE = 4000;
+      const CONSUME_MARGIN = 1.12;        // Must be >= 12% larger in radius to consume
+      const BASE_RADIUS = 22;
+      const MIN_BOOST_RADIUS = 24;
+      const BASE_SPEED = 315;             // px/sec at BASE_RADIUS
+      const PELLET_COUNT = 360;
+      const BOT_COUNT = 26;
+      const MAX_ZOOM = 1.15;
+      const MIN_ZOOM = 0.27;              // Never reveals the entire 4000x4000 arena
+
+      const BOT_NAMES = [
+        'Vesper', 'Lumen', 'Kestrel', 'Nova', 'Aether', 'Cinder', 'Onyx', 'Lyra',
+        'Sable', 'Orin', 'Tide', 'Helio', 'Mire', 'Quill', 'Solis', 'Echo',
+        'Beryl', 'Drift', 'Vega', 'Nyx', 'Rift', 'Pulse', 'Zeph', 'Kora',
+        'Flint', 'Aura', 'Juno', 'Cove', 'Sora', 'Pyre'
+      ];
+
+      const PALETTE = [
+        { fill: '#38bdf8', glow: 'rgba(56, 189, 248, 0.35)' },
+        { fill: '#a78bfa', glow: 'rgba(167, 139, 250, 0.35)' },
+        { fill: '#34d399', glow: 'rgba(52, 211, 153, 0.35)' },
+        { fill: '#fb7185', glow: 'rgba(251, 113, 133, 0.35)' },
+        { fill: '#fbbf24', glow: 'rgba(251, 191, 36, 0.35)' },
+        { fill: '#f472b6', glow: 'rgba(244, 114, 182, 0.35)' },
+        { fill: '#2dd4bf', glow: 'rgba(45, 212, 191, 0.35)' },
+        { fill: '#818cf8', glow: 'rgba(129, 140, 248, 0.35)' },
+        { fill: '#fb923c', glow: 'rgba(251, 146, 60, 0.35)' }
+      ];
+
+      const PELLET_COLORS = ['#38bdf8', '#34d399', '#fbbf24', '#f472b6', '#a78bfa', '#2dd4bf', '#fb923c'];
+
+      // ============================================================
+      // DOM References
+      // ============================================================
+      const shell = document.getElementById('arena-shell');
+      const canvas = document.getElementById('game-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      const elMass = document.getElementById('stat-mass');
+      const elRadius = document.getElementById('stat-radius');
+      const elSpeed = document.getElementById('stat-speed');
+      const elZoom = document.getElementById('stat-zoom');
+      const elKills = document.getElementById('stat-kills');
+      const elRank = document.getElementById('stat-rank');
+      const elLeaderboard = document.getElementById('leaderboard-list');
+
+      const btnTheme = document.getElementById('btn-theme');
+      const btnPause = document.getElementById('btn-pause');
+      const btnRestart = document.getElementById('btn-restart');
+      const btnPlay = document.getElementById('btn-play');
+
+      const overlay = document.getElementById('overlay');
+      const overlayBadge = document.getElementById('overlay-badge');
+      const overlayTitle = document.getElementById('overlay-title');
+      const overlaySubtitle = document.getElementById('overlay-subtitle');
+      const overlayStats = document.getElementById('overlay-stats');
+      const overlayRules = document.getElementById('overlay-rules');
+      const endPeakR = document.getElementById('end-peak-r');
+      const endKills = document.getElementById('end-kills');
+      const endTime = document.getElementById('end-time');
+
+      // ============================================================
+      // Theme Colors
+      // ============================================================
+      let theme = {};
+      function updateTheme() {
+        const isLight = document.documentElement.classList.contains('light');
+        btnTheme.textContent = isLight ? 'Dark' : 'Light';
+        if (isLight) {
+          theme = {
+            bg: '#f4f6fb',
+            voidBg: '#e5e9f2',
+            gridMajor: 'rgba(15, 23, 42, 0.08)',
+            gridMinor: 'rgba(15, 23, 42, 0.035)',
+            border: 'rgba(15, 23, 42, 0.25)',
+            star: 'rgba(30, 41, 59, 0.22)',
+            text: '#0f172a',
+            textOnCell: '#ffffff',
+            cellStroke: 'rgba(15, 23, 42, 0.18)',
+            playerFill: '#2563eb',
+            playerGlow: 'rgba(37, 99, 235, 0.30)',
+            edibleRing: 'rgba(16, 185, 129, 0.65)',
+            dangerRing: 'rgba(225, 29, 72, 0.72)',
+            tensionRing: 'rgba(217, 119, 6, 0.55)',
+            minimapBg: 'rgba(255, 255, 255, 0.84)',
+            minimapBorder: 'rgba(15, 23, 42, 0.18)',
+            minimapGrid: 'rgba(15, 23, 42, 0.08)',
+            minimapViewport: 'rgba(37, 99, 235, 0.45)',
+            minimapPlayer: '#2563eb',
+            minimapDanger: '#e11d48',
+            minimapPrey: '#10b981',
+            minimapNeutral: '#d97706',
+            hotspot: 'rgba(245, 158, 11, 0.22)'
+          };
+        } else {
+          theme = {
+            bg: '#090d16',
+            voidBg: '#04070d',
+            gridMajor: 'rgba(148, 163, 184, 0.10)',
+            gridMinor: 'rgba(148, 163, 184, 0.04)',
+            border: 'rgba(56, 189, 248, 0.45)',
+            star: 'rgba(226, 232, 240, 0.30)',
+            text: '#f8fafc',
+            textOnCell: '#ffffff',
+            cellStroke: 'rgba(255, 255, 255, 0.25)',
+            playerFill: '#38bdf8',
+            playerGlow: 'rgba(56, 189, 248, 0.42)',
+            edibleRing: 'rgba(52, 211, 153, 0.70)',
+            dangerRing: 'rgba(251, 113, 133, 0.80)',
+            tensionRing: 'rgba(251, 191, 36, 0.55)',
+            minimapBg: 'rgba(11, 17, 30, 0.82)',
+            minimapBorder: 'rgba(148, 163, 184, 0.24)',
+            minimapGrid: 'rgba(148, 163, 184, 0.10)',
+            minimapViewport: 'rgba(56, 189, 248, 0.5)',
+            minimapPlayer: '#38bdf8',
+            minimapDanger: '#fb7185',
+            minimapPrey: '#34d399',
+            minimapNeutral: '#fbbf24',
+            hotspot: 'rgba(251, 191, 36, 0.18)'
+          };
+        }
+      }
+      updateTheme();
+      btnTheme.addEventListener('click', () => {
+        document.documentElement.classList.toggle('light');
+        updateTheme();
+        render();
+      });
+
+      // ============================================================
+      // Viewport & DPR Management
+      // ============================================================
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resizeCanvas() {
+        const rect = shell.getBoundingClientRect();
+        viewW = Math.max(1, rect.width);
+        viewH = Math.max(1, rect.height);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+      }
+      new ResizeObserver(resizeCanvas).observe(shell);
+      resizeCanvas();
+
+      // ============================================================
+      // Math Helpers
+      // ============================================================
+      const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+      const rand = (lo, hi) => lo + Math.random() * (hi - lo);
+      const distSq = (ax, ay, bx, by) => {
+        const dx = ax - bx;
+        const dy = ay - by;
+        return dx * dx + dy * dy;
+      };
+
+      // Area-based growth: R_new = sqrt(R_player^2 + R_target^2)
+      function absorbRadius(rA, rB) {
+        return Math.sqrt(rA * rA + rB * rB);
+      }
+
+      // Speed vs Size Tradeoff: larger circles move slower
+      function maxSpeedForRadius(r) {
+        return BASE_SPEED / Math.pow(Math.max(r, 12) / BASE_RADIUS, 0.36);
+      }
+
+      // Dynamic Camera Zoom: gradually zoom out as radius grows
+      function targetZoomForRadius(r) {
+        const scaleFactor = Math.min(viewW, viewH) / 820;
+        const raw = Math.pow(BASE_RADIUS / Math.max(r, BASE_RADIUS), 0.44) * clamp(scaleFactor, 0.65, 1.15);
+        return clamp(raw, MIN_ZOOM, MAX_ZOOM);
+      }
+
+      // ============================================================
+      // Game State
+      // ============================================================
+      let mode = 'menu';
+      let elapsedTime = 0;
+      let peakRadius = BASE_RADIUS;
+      let playerKills = 0;
+      let hudTick = 0;
+      let animTime = 0;
+
+      let player = null;
+      let bots = [];
+      let pellets = [];
+      let particles = [];
+      let ripples = [];
+      let stars = [];
+      let hotspots = [];
+      let pendingRespawns = [];
+
+      const camera = { x: WORLD_SIZE / 2, y: WORLD_SIZE / 2, zoom: 1 };
+      const pointer = { active: false, x: viewW / 2, y: viewH / 2 };
+      const keys = new Set();
+
+      function initStars() {
+        stars = [];
+        for (let i = 0; i < 220; i++) {
+          stars.push({
+            x: rand(0, WORLD_SIZE),
+            y: rand(0, WORLD_SIZE),
+            r: rand(1.1, 2.8),
+            depth: i % 2 === 0 ? 0.35 : 0.62,
+            phase: rand(0, Math.PI * 2)
+          });
+        }
+      }
+
+      function initHotspots() {
+        hotspots = [];
+        for (let i = 0; i < 5; i++) {
+          hotspots.push({
+            x: rand(550, WORLD_SIZE - 550),
+            y: rand(550, WORLD_SIZE - 550),
+            r: rand(260, 380)
+          });
+        }
+      }
+
+      function spawnPellet(nearHotspot = false) {
+        let x, y;
+        if (nearHotspot && hotspots.length > 0 && Math.random() < 0.55) {
+          const h = hotspots[Math.floor(Math.random() * hotspots.length)];
+          const angle = rand(0, Math.PI * 2);
+          const d = Math.sqrt(Math.random()) * h.r;
+          x = clamp(h.x + Math.cos(angle) * d, 40, WORLD_SIZE - 40);
+          y = clamp(h.y + Math.sin(angle) * d, 40, WORLD_SIZE - 40);
+        } else {
+          x = rand(40, WORLD_SIZE - 40);
+          y = rand(40, WORLD_SIZE - 40);
+        }
+        return {
+          x, y, vx: 0, vy: 0,
+          r: rand(5.2, 8.2),
+          color: PELLET_COLORS[Math.floor(Math.random() * PELLET_COLORS.length)],
+          pulse: rand(0, Math.PI * 2),
+          ejected: false
+        };
+      }
+
+      function findSafeSpawn(radius) {
+        let bestX = rand(250, WORLD_SIZE - 250);
+        let bestY = rand(250, WORLD_SIZE - 250);
+        let bestClearance = -1;
+        for (let attempt = 0; attempt < 18; attempt++) {
+          const cx = rand(220, WORLD_SIZE - 220);
+          const cy = rand(220, WORLD_SIZE - 220);
+          let minD = Infinity;
+          if (player && player.alive) {
+            minD = Math.min(minD, Math.hypot(cx - player.x, cy - player.y) - player.r - radius);
+          }
+          for (const b of bots) {
+            const d = Math.hypot(cx - b.x, cy - b.y) - b.r - radius;
+            if (d < minD) minD = d;
+          }
+          if (minD > bestClearance) {
+            bestClearance = minD;
+            bestX = cx;
+            bestY = cy;
+          }
+          if (minD > 320) break;
+        }
+        return { x: bestX, y: bestY };
+      }
+
+      function createBot(initialSpread = false) {
+        let r;
+        if (initialSpread) {
+          const roll = Math.random();
+          if (roll < 0.45) r = rand(16, 26);
+          else if (roll < 0.80) r = rand(28, 52);
+          else if (roll < 0.94) r = rand(56, 86);
+          else r = rand(92, 122);
+        } else {
+          r = rand(16, 30);
+        }
+        const pos = findSafeSpawn(r);
+        const pal = PALETTE[Math.floor(Math.random() * PALETTE.length)];
+        const name = BOT_NAMES[Math.floor(Math.random() * BOT_NAMES.length)];
+        return {
+          id: Math.random().toString(36).slice(2),
+          name,
+          x: pos.x, y: pos.y,
+          vx: 0, vy: 0,
+          r, displayR: r,
+          color: pal.fill, glow: pal.glow,
+          state: 'wander',
+          wanderAngle: rand(0, Math.PI * 2),
+          wanderTimer: rand(1.0, 3.5),
+          wobbleSeed: rand(0, Math.PI * 2),
+          alive: true
+        };
+      }
+
+      function resetWorld(startPlaying = false) {
+        elapsedTime = 0;
+        peakRadius = BASE_RADIUS;
+        playerKills = 0;
+        particles = [];
+        ripples = [];
+        pendingRespawns = [];
+
+        initHotspots();
+        pellets = [];
+        for (let i = 0; i < PELLET_COUNT; i++) {
+          pellets.push(spawnPellet(true));
+        }
+
+        player = {
+          name: 'You',
+          x: WORLD_SIZE / 2, y: WORLD_SIZE / 2,
+          vx: 0, vy: 0,
+          r: BASE_RADIUS, displayR: BASE_RADIUS,
+          boostCooldown: 0, wobbleSeed: 0, alive: true
+        };
+
+        bots = [];
+        for (let i = 0; i < BOT_COUNT; i++) {
+          bots.push(createBot(true));
+        }
+
+        camera.x = player.x;
+        camera.y = player.y;
+        camera.zoom = targetZoomForRadius(player.r);
+
+        if (startPlaying) {
+          mode = 'playing';
+          hideOverlay();
+        }
+        updateHUD();
+      }
+
+      function spawnBurst(x, y, color, count, speedScale = 1) {
+        for (let i = 0; i < count; i++) {
+          const angle = rand(0, Math.PI * 2);
+          const spd = rand(45, 165) * speedScale;
+          particles.push({
+            x, y,
+            vx: Math.cos(angle) * spd,
+            vy: Math.sin(angle) * spd,
+            r: rand(2.2, 5.5),
+            color, life: 1, decay: rand(1.5, 2.8)
+          });
+        }
+      }
+
+      function spawnRipple(x, y, startR, color) {
+        ripples.push({ x, y, r: startR, maxR: startR * 1.9 + 24, color, life: 1 });
+      }
+
+      function triggerBoost() {
+        if (mode !== 'playing' || !player || !player.alive) return;
+        if (player.r < MIN_BOOST_RADIUS || player.boostCooldown > 0) return;
+
+        let dx = player.vx;
+        let dy = player.vy;
+        let mag = Math.hypot(dx, dy);
+        if (mag < 10) {
+          dx = pointer.x - viewW / 2;
+          dy = pointer.y - viewH / 2;
+          mag = Math.hypot(dx, dy) || 1;
+        }
+        const nx = dx / mag;
+        const ny = dy / mag;
+
+        const ejectR = clamp(player.r * 0.16, 5.5, 12);
+        const newArea = Math.max(BASE_RADIUS * BASE_RADIUS * 0.75, player.r * player.r - ejectR * ejectR);
+        player.r = Math.sqrt(newArea);
+        player.boostCooldown = 0.28;
+
+        const boostImpulse = maxSpeedForRadius(player.r) * 1.05;
+        player.vx += nx * boostImpulse;
+        player.vy += ny * boostImpulse;
+
+        pellets.push({
+          x: clamp(player.x - nx * (player.r + ejectR + 4), 20, WORLD_SIZE - 20),
+          y: clamp(player.y - ny * (player.r + ejectR + 4), 20, WORLD_SIZE - 20),
+          vx: -nx * 290, vy: -ny * 290,
+          r: ejectR, color: theme.playerFill,
+          pulse: 0, ejected: true, grace: 0.45
+        });
+
+        spawnRipple(player.x, player.y, player.r * 0.85, theme.playerFill);
+      }
+
+      function updateBotAI(bot, dt) {
+        const vision = 320 + bot.r * 4.2;
+        const visionSq = vision * vision;
+
+        let fleeX = 0, fleeY = 0, threatWeight = 0;
+        let bestPrey = null, bestPreyScore = -Infinity;
+
+        const considerEntity = (other) => {
+          if (!other.alive || other === bot) return;
+          const d2 = distSq(bot.x, bot.y, other.x, other.y);
+          if (d2 > visionSq) return;
+          const d = Math.sqrt(d2) || 1;
+          const edgeDist = Math.max(1, d - bot.r - other.r);
+
+          if (other.r >= bot.r * CONSUME_MARGIN) {
+            const w = (1 / (edgeDist * edgeDist + 900)) * other.r;
+            fleeX += ((bot.x - other.x) / d) * w;
+            fleeY += ((bot.y - other.y) / d) * w;
+            threatWeight += w;
+          } else if (bot.r >= other.r * CONSUME_MARGIN) {
+            const score = (other.r * 2.4) - edgeDist * 0.55;
+            if (score > bestPreyScore) {
+              bestPreyScore = score;
+              bestPrey = other;
+            }
+          }
+        };
+
+        if (player && player.alive && mode === 'playing') considerEntity(player);
+        for (const other of bots) considerEntity(other);
+
+        let dirX = 0, dirY = 0, urgency = 0.72;
+
+        if (threatWeight > 0) {
+          bot.state = 'flee';
+          const mag = Math.hypot(fleeX, fleeY) || 1;
+          dirX = fleeX / mag;
+          dirY = fleeY / mag;
+          urgency = 1.0;
+        } else if (bestPrey) {
+          bot.state = 'chase';
+          const tx = bestPrey.x + bestPrey.vx * 0.22;
+          const ty = bestPrey.y + bestPrey.vy * 0.22;
+          const dx = tx - bot.x;
+          const dy = ty - bot.y;
+          const mag = Math.hypot(dx, dy) || 1;
+          dirX = dx / mag;
+          dirY = dy / mag;
+          urgency = 0.96;
+        } else {
+          let nearestPellet = null;
+          let nearestD2 = (260 + bot.r * 2) ** 2;
+          for (let i = 0; i < pellets.length; i++) {
+            const p = pellets[i];
+            const d2 = distSq(bot.x, bot.y, p.x, p.y);
+            if (d2 < nearestD2) {
+              nearestD2 = d2;
+              nearestPellet = p;
+            }
+          }
+
+          if (nearestPellet) {
+            bot.state = 'graze';
+            const dx = nearestPellet.x - bot.x;
+            const dy = nearestPellet.y - bot.y;
+            const mag = Math.hypot(dx, dy) || 1;
+            dirX = dx / mag;
+            dirY = dy / mag;
+            urgency = 0.78;
+          } else {
+            bot.state = 'wander';
+            bot.wanderTimer -= dt;
+            if (bot.wanderTimer <= 0) {
+              bot.wanderAngle += rand(-1.3, 1.3);
+              bot.wanderTimer = rand(1.2, 3.4);
+            }
+            dirX = Math.cos(bot.wanderAngle);
+            dirY = Math.sin(bot.wanderAngle);
+            urgency = 0.62;
+          }
+        }
+
+        const margin = 170 + bot.r;
+        if (bot.x < margin) dirX += (margin - bot.x) / margin * 1.4;
+        if (bot.x > WORLD_SIZE - margin) dirX -= (bot.x - (WORLD_SIZE - margin)) / margin * 1.4;
+        if (bot.y < margin) dirY += (margin - bot.y) / margin * 1.4;
+        if (bot.y > WORLD_SIZE - margin) dirY -= (bot.y - (WORLD_SIZE - margin)) / margin * 1.4;
+
+        const norm = Math.hypot(dirX, dirY) || 1;
+        const speed = maxSpeedForRadius(bot.r) * urgency;
+        const accel = 1 - Math.exp(-4.8 * dt);
+        bot.vx += ((dirX / norm) * speed - bot.vx) * accel;
+        bot.vy += ((dirY / norm) * speed - bot.vy) * accel;
+
+        bot.x = clamp(bot.x + bot.vx * dt, bot.r, WORLD_SIZE - bot.r);
+        bot.y = clamp(bot.y + bot.vy * dt, bot.r, WORLD_SIZE - bot.r);
+        bot.displayR += (bot.r - bot.displayR) * (1 - Math.exp(-10 * dt));
+      }
+
+      function step(dt) {
+        animTime += dt;
+
+        if (mode === 'playing' && player && player.alive) {
+          elapsedTime += dt;
+          if (player.boostCooldown > 0) player.boostCooldown -= dt;
+
+          let moveX = 0, moveY = 0, throttle = 0;
+          if (keys.has('KeyW') || keys.has('ArrowUp')) moveY -= 1;
+          if (keys.has('KeyS') || keys.has('ArrowDown')) moveY += 1;
+          if (keys.has('KeyA') || keys.has('ArrowLeft')) moveX -= 1;
+          if (keys.has('KeyD') || keys.has('ArrowRight')) moveX += 1;
+
+          if (moveX !== 0 || moveY !== 0) {
+            const m = Math.hypot(moveX, moveY);
+            moveX /= m;
+            moveY /= m;
+            throttle = 1;
+          } else if (pointer.active) {
+            const dx = pointer.x - viewW / 2;
+            const dy = pointer.y - viewH / 2;
+            const dist = Math.hypot(dx, dy);
+            const deadzone = 10;
+            const maxDist = Math.min(viewW, viewH) * 0.28;
+            if (dist > deadzone) {
+              moveX = dx / dist;
+              moveY = dy / dist;
+              throttle = clamp((dist - deadzone) / Math.max(40, maxDist - deadzone), 0, 1);
+            }
+          }
+
+          const maxSpd = maxSpeedForRadius(player.r);
+          const steerRate = 1 - Math.exp(-6.5 * dt);
+          player.vx += (moveX * maxSpd * throttle - player.vx) * steerRate;
+          player.vy += (moveY * maxSpd * throttle - player.vy) * steerRate;
+
+          player.x = clamp(player.x + player.vx * dt, player.r, WORLD_SIZE - player.r);
+          player.y = clamp(player.y + player.vy * dt, player.r, WORLD_SIZE - player.r);
+          player.displayR += (player.r - player.displayR) * (1 - Math.exp(-10 * dt));
+
+          if (player.r > peakRadius) peakRadius = player.r;
+        }
+
+        for (let i = 0; i < pellets.length; i++) {
+          const p = pellets[i];
+          if (p.ejected) {
+            p.x = clamp(p.x + p.vx * dt, p.r, WORLD_SIZE - p.r);
+            p.y = clamp(p.y + p.vy * dt, p.r, WORLD_SIZE - p.r);
+            const drag = Math.exp(-5.2 * dt);
+            p.vx *= drag;
+            p.vy *= drag;
+            if (p.grace > 0) p.grace -= dt;
+            if (Math.hypot(p.vx, p.vy) < 4) {
+              p.vx = 0;
+              p.vy = 0;
+              p.ejected = false;
+            }
+          }
+        }
+
+        for (const bot of bots) {
+          if (bot.alive) updateBotAI(bot, dt);
+        }
+
+        const allCells = [];
+        if (mode === 'playing' && player && player.alive) allCells.push(player);
+        for (const b of bots) if (b.alive) allCells.push(b);
+
+        for (let i = pellets.length - 1; i >= 0; i--) {
+          const p = pellets[i];
+          let eaten = false;
+          for (let j = 0; j < allCells.length; j++) {
+            const c = allCells[j];
+            if (c === player && p.grace > 0) continue;
+            const eatDist = c.r + p.r * 0.35;
+            if (distSq(c.x, c.y, p.x, p.y) < eatDist * eatDist) {
+              c.r = absorbRadius(c.r, p.r * 0.72);
+              if (c === player) spawnBurst(p.x, p.y, p.color, 3, 0.5);
+              pellets.splice(i, 1);
+              eaten = true;
+              break;
+            }
+          }
+          if (eaten && pellets.length < PELLET_COUNT) {
+            pellets.push(spawnPellet(true));
+          }
+        }
+
+        for (let i = 0; i < allCells.length; i++) {
+          const a = allCells[i];
+          if (!a.alive) continue;
+          for (let j = i + 1; j < allCells.length; j++) {
+            const b = allCells[j];
+            if (!b.alive) continue;
+
+            let big, small;
+            if (a.r >= b.r * CONSUME_MARGIN) {
+              big = a; small = b;
+            } else if (b.r >= a.r * CONSUME_MARGIN) {
+              big = b; small = a;
+            } else {
+              continue;
+            }
+
+            const overlapDist = big.r - small.r * 0.25;
+            if (overlapDist > 0 && distSq(big.x, big.y, small.x, small.y) < overlapDist * overlapDist) {
+              big.r = absorbRadius(big.r, small.r);
+              small.alive = false;
+
+              const burstColor = small === player ? theme.playerFill : small.color;
+              spawnBurst(small.x, small.y, burstColor, Math.min(22, Math.round(small.r * 0.35) + 6), 1.25);
+              spawnRipple(big.x, big.y, big.r, big === player ? theme.playerFill : big.color);
+
+              if (big === player) playerKills++;
+              if (small === player) triggerGameOver(big.name);
+              else pendingRespawns.push(rand(1.5, 3.5));
+            }
+          }
+        }
+
+        bots = bots.filter(b => b.alive);
+        for (let i = pendingRespawns.length - 1; i >= 0; i--) {
+          pendingRespawns[i] -= dt;
+          if (pendingRespawns[i] <= 0) {
+            pendingRespawns.splice(i, 1);
+            if (bots.length < BOT_COUNT) bots.push(createBot(false));
+          }
+        }
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const pt = particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vx *= Math.exp(-3.2 * dt);
+          pt.vy *= Math.exp(-3.2 * dt);
+          pt.life -= pt.decay * dt;
+          if (pt.life <= 0) particles.splice(i, 1);
+        }
+        for (let i = ripples.length - 1; i >= 0; i--) {
+          const rp = ripples[i];
+          rp.r += (rp.maxR - rp.r) * (1 - Math.exp(-7 * dt));
+          rp.life -= 2.2 * dt;
+          if (rp.life <= 0) ripples.splice(i, 1);
+        }
+
+        const focusX = (player && player.alive && mode === 'playing') ? player.x : WORLD_SIZE / 2;
+        const focusY = (player && player.alive && mode === 'playing') ? player.y : WORLD_SIZE / 2;
+        const desiredZoom = (player && player.alive && mode === 'playing')
+          ? targetZoomForRadius(player.r)
+          : 0.55;
+
+        const camLerp = 1 - Math.exp(-6.2 * dt);
+        const zoomLerp = 1 - Math.exp(-3.4 * dt);
+        camera.x += (focusX - camera.x) * camLerp;
+        camera.y += (focusY - camera.y) * camLerp;
+        camera.zoom += (desiredZoom - camera.zoom) * zoomLerp;
+
+        hudTick += dt;
+        if (hudTick >= 0.1) {
+          hudTick = 0;
+          updateHUD();
+        }
+      }
+
+      function drawOrganicCell(x, y, r, fill, glow, seed, label, ringColor, ringDashed) {
+        ctx.save();
+        ctx.translate(x, y);
+
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.18, 0, Math.PI * 2);
+        const grad = ctx.createRadialGradient(0, 0, r * 0.65, 0, 0, r * 1.25);
+        grad.addColorStop(0, glow);
+        grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        const segments = clamp(Math.round(r * 0.9), 24, 56);
+        const wobbleAmp = Math.min(2.6, r * 0.025);
+        ctx.beginPath();
+        for (let i = 0; i <= segments; i++) {
+          const theta = (i / segments) * Math.PI * 2;
+          const wobble = Math.sin(theta * 5 + animTime * 2.6 + seed) * wobbleAmp
+                       + Math.cos(theta * 3 - animTime * 1.9 + seed) * (wobbleAmp * 0.6);
+          const rad = r + wobble;
+          const px = Math.cos(theta) * rad;
+          const py = Math.sin(theta) * rad;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+
+        ctx.fillStyle = fill;
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(-r * 0.26, -r * 0.26, r * 0.34, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.fill();
+
+        ctx.lineWidth = Math.max(1.8, r * 0.055);
+        ctx.strokeStyle = theme.cellStroke;
+        ctx.stroke();
+
+        if (ringColor) {
+          ctx.beginPath();
+          ctx.arc(0, 0, r + Math.max(4, r * 0.09), 0, Math.PI * 2);
+          ctx.strokeStyle = ringColor;
+          ctx.lineWidth = Math.max(1.8, 2.2 / camera.zoom);
+          if (ringDashed) ctx.setLineDash([6 / camera.zoom, 5 / camera.zoom]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        if (label && r * camera.zoom >= 13) {
+          const fontSize = clamp(r * 0.42, 11 / camera.zoom, 34);
+          ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.35)';
+          ctx.fillText(label, 0, 1.2 / camera.zoom);
+          ctx.fillStyle = theme.textOnCell;
+          ctx.fillText(label, 0, 0);
+        }
+
+        ctx.restore();
+      }
+
+      function drawMinimap() {
+        const size = viewW < 640 ? 104 : 140;
+        const pad = 12;
+        const mx = viewW - size - pad;
+        const my = viewH - size - pad;
+        const scale = size / WORLD_SIZE;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(mx, my, size, size, 12);
+        ctx.fillStyle = theme.minimapBg;
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = theme.minimapBorder;
+        ctx.stroke();
+        ctx.clip();
+
+        ctx.strokeStyle = theme.minimapGrid;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let i = 1; i <= 3; i++) {
+          const p = (size / 4) * i;
+          ctx.moveTo(mx + p, my);
+          ctx.lineTo(mx + p, my + size);
+          ctx.moveTo(mx, my + p);
+          ctx.lineTo(mx + size, my + p);
+        }
+        ctx.stroke();
+
+        for (const h of hotspots) {
+          ctx.beginPath();
+          ctx.arc(mx + h.x * scale, my + h.y * scale, h.r * scale, 0, Math.PI * 2);
+          ctx.fillStyle = theme.hotspot;
+          ctx.fill();
+        }
+
+        const halfW = (viewW / camera.zoom) * 0.5;
+        const halfH = (viewH / camera.zoom) * 0.5;
+        ctx.strokeStyle = theme.minimapViewport;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(
+          mx + (camera.x - halfW) * scale,
+          my + (camera.y - halfH) * scale,
+          (viewW / camera.zoom) * scale,
+          (viewH / camera.zoom) * scale
+        );
+
+        for (const b of bots) {
+          let blipColor = theme.minimapNeutral;
+          if (player && player.alive) {
+            if (b.r >= player.r * CONSUME_MARGIN) blipColor = theme.minimapDanger;
+            else if (player.r >= b.r * CONSUME_MARGIN) blipColor = theme.minimapPrey;
+          }
+          const br = clamp(b.r * scale * 1.4, 1.8, 5.2);
+          ctx.beginPath();
+          ctx.arc(mx + b.x * scale, my + b.y * scale, br, 0, Math.PI * 2);
+          ctx.fillStyle = blipColor;
+          ctx.fill();
+        }
+
+        if (player && player.alive) {
+          ctx.beginPath();
+          ctx.arc(mx + player.x * scale, my + player.y * scale, 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = theme.minimapPlayer;
+          ctx.fill();
+          ctx.lineWidth = 1.5;
+          ctx.strokeStyle = '#ffffff';
+          ctx.stroke();
+        }
+
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.save();
+        ctx.scale(dpr, dpr);
+
+        ctx.fillStyle = theme.voidBg;
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        ctx.fillStyle = theme.star;
+        for (let i = 0; i < stars.length; i++) {
+          const s = stars[i];
+          const sx = ((s.x - camera.x * s.depth) % viewW + viewW) % viewW;
+          const sy = ((s.y - camera.y * s.depth) % viewH + viewH) % viewH;
+          ctx.globalAlpha = 0.65 + 0.35 * Math.sin(animTime * 1.8 + s.phase);
+          ctx.beginPath();
+          ctx.arc(sx, sy, s.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        ctx.save();
+        ctx.translate(viewW / 2, viewH / 2);
+        ctx.scale(camera.zoom, camera.zoom);
+        ctx.translate(-camera.x, -camera.y);
+
+        ctx.fillStyle = theme.bg;
+        ctx.fillRect(0, 0, WORLD_SIZE, WORLD_SIZE);
+
+        const halfW = viewW / (2 * camera.zoom) + 120;
+        const halfH = viewH / (2 * camera.zoom) + 120;
+        const minX = Math.max(0, camera.x - halfW);
+        const maxX = Math.min(WORLD_SIZE, camera.x + halfW);
+        const minY = Math.max(0, camera.y - halfH);
+        const maxY = Math.min(WORLD_SIZE, camera.y + halfH);
+
+        const gridStep = 120;
+        const startX = Math.floor(minX / gridStep) * gridStep;
+        const startY = Math.floor(minY / gridStep) * gridStep;
+        ctx.lineWidth = 1 / camera.zoom;
+        ctx.beginPath();
+        for (let x = startX; x <= maxX; x += gridStep) { ctx.moveTo(x, minY); ctx.lineTo(x, maxY); }
+        for (let y = startY; y <= maxY; y += gridStep) { ctx.moveTo(minX, y); ctx.lineTo(maxX, y); }
+        ctx.strokeStyle = theme.gridMinor;
+        ctx.stroke();
+
+        const majorStep = 480;
+        const mStartX = Math.floor(minX / majorStep) * majorStep;
+        const mStartY = Math.floor(minY / majorStep) * majorStep;
+        ctx.beginPath();
+        for (let x = mStartX; x <= maxX; x += majorStep) { ctx.moveTo(x, minY); ctx.lineTo(x, maxY); }
+        for (let y = mStartY; y <= maxY; y += majorStep) { ctx.moveTo(minX, y); ctx.lineTo(maxX, y); }
+        ctx.strokeStyle = theme.gridMajor;
+        ctx.stroke();
+
+        ctx.lineWidth = 4 / camera.zoom;
+        ctx.strokeStyle = theme.border;
+        ctx.strokeRect(0, 0, WORLD_SIZE, WORLD_SIZE);
+
+        for (const rp of ripples) {
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+          ctx.strokeStyle = rp.color;
+          ctx.globalAlpha = clamp(rp.life * 0.55, 0, 1);
+          ctx.lineWidth = 2.5 / camera.zoom;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+
+        for (let i = 0; i < pellets.length; i++) {
+          const p = pellets[i];
+          if (p.x < minX || p.x > maxX || p.y < minY || p.y > maxY) continue;
+          const pulseR = p.r * (0.92 + 0.12 * Math.sin(animTime * 3 + p.pulse));
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, pulseR, 0, Math.PI * 2);
+          ctx.fillStyle = p.color;
+          ctx.fill();
+        }
+
+        for (const pt of particles) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r * pt.life, 0, Math.PI * 2);
+          ctx.fillStyle = pt.color;
+          ctx.globalAlpha = clamp(pt.life, 0, 1);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+
+        const drawList = [];
+        for (const b of bots) {
+          if (b.x + b.displayR < minX || b.x - b.displayR > maxX || b.y + b.displayR < minY || b.y - b.displayR > maxY) continue;
+          drawList.push(b);
+        }
+        if (player && player.alive && mode !== 'menu') drawList.push(player);
+        drawList.sort((a, b) => a.displayR - b.displayR);
+
+        for (const c of drawList) {
+          if (c === player) {
+            drawOrganicCell(c.x, c.y, c.displayR, theme.playerFill, theme.playerGlow, c.wobbleSeed, 'You', null, false);
+          } else {
+            let ring = null, dashed = false;
+            if (player && player.alive && mode === 'playing') {
+              const d = Math.hypot(c.x - player.x, c.y - player.y);
+              if (d < 460 + player.r + c.r) {
+                if (player.r >= c.r * CONSUME_MARGIN) ring = theme.edibleRing;
+                else if (c.r >= player.r * CONSUME_MARGIN) ring = theme.dangerRing;
+                else { ring = theme.tensionRing; dashed = true; }
+              }
+            }
+            drawOrganicCell(c.x, c.y, c.displayR, c.color, c.glow, c.wobbleSeed, c.name, ring, dashed);
+          }
+        }
+
+        ctx.restore();
+        drawMinimap();
+        ctx.restore();
+      }
+
+      function formatTime(sec) {
+        const m = Math.floor(sec / 60);
+        const s = Math.floor(sec % 60);
+        return `${m}:${s.toString().padStart(2, '0')}`;
+      }
+
+      function updateHUD() {
+        if (!player) return;
+        elMass.textContent = Math.round(player.r * player.r).toLocaleString();
+        elRadius.textContent = player.r.toFixed(1);
+        elSpeed.textContent = Math.round(maxSpeedForRadius(player.r));
+        elZoom.textContent = `${camera.zoom.toFixed(2)}×`;
+        elKills.textContent = String(playerKills);
+
+        const ranked = bots.map(b => ({ name: b.name, r: b.r, isPlayer: false }));
+        if (player.alive && mode !== 'menu') ranked.push({ name: 'You', r: player.r, isPlayer: true });
+        ranked.sort((a, b) => b.r - a.r);
+
+        const pIdx = ranked.findIndex(item => item.isPlayer);
+        elRank.textContent = pIdx >= 0 ? `#${pIdx + 1}/${ranked.length}` : '#—';
+
+        elLeaderboard.innerHTML = ranked.slice(0, 5).map((item, idx) =>
+          `<li class="leaderboard-item${item.isPlayer ? ' is-player' : ''}">
+            <span class="leaderboard-name">${idx + 1}. ${item.name}</span>
+            <span class="hud-val muted">${Math.round(item.r)}</span>
+          </li>`
+        ).join('');
+      }
+
+      function showOverlay(kind, eatenByName = '') {
+        overlay.classList.remove('hidden-overlay');
+        if (kind === 'menu') {
+          overlayBadge.textContent = '4000 × 4000 Arena';
+          overlayTitle.textContent = 'Cell Arena';
+          overlaySubtitle.textContent = 'Graze pellets to grow, outmaneuver giants, and absorb cells at least 12% smaller than you.';
+          overlayStats.classList.remove('visible');
+          overlayRules.classList.remove('hidden');
+          btnPlay.textContent = 'Enter Arena';
+        } else if (kind === 'paused') {
+          overlayBadge.textContent = 'Paused';
+          overlayTitle.textContent = 'Simulation Paused';
+          overlaySubtitle.textContent = 'Take a breather — the arena is frozen right where you left it.';
+          overlayStats.classList.remove('visible');
+          overlayRules.classList.remove('hidden');
+          btnPlay.textContent = 'Resume';
+        } else if (kind === 'gameover') {
+          overlayBadge.textContent = 'Absorbed';
+          overlayTitle.textContent = eatenByName ? `Consumed by ${eatenByName}` : 'Cell Absorbed';
+          overlaySubtitle.textContent = 'A larger cell caught you. Jump right back in for another run.';
+          endPeakR.textContent = peakRadius.toFixed(1);
+          endKills.textContent = String(playerKills);
+          endTime.textContent = formatTime(elapsedTime);
+          overlayStats.classList.add('visible');
+          overlayRules.classList.add('hidden');
+          btnPlay.textContent = 'Play Again';
+        }
+      }
+
+      function hideOverlay() {
+        overlay.classList.add('hidden-overlay');
+      }
+
+      function triggerGameOver(killerName) {
+        mode = 'gameover';
+        updateHUD();
+        showOverlay('gameover', killerName);
+      }
+
+      function togglePause() {
+        if (mode === 'playing') {
+          mode = 'paused';
+          btnPause.textContent = 'Resume';
+          showOverlay('paused');
+        } else if (mode === 'paused') {
+          mode = 'playing';
+          btnPause.textContent = 'Pause';
+          hideOverlay();
+        }
+      }
+
+      canvas.addEventListener('pointermove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = e.clientX - rect.left;
+        pointer.y = e.clientY - rect.top;
+        pointer.active = true;
+      });
+
+      canvas.addEventListener('pointerdown', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = e.clientX - rect.left;
+        pointer.y = e.clientY - rect.top;
+        pointer.active = true;
+        if (e.pointerType === 'mouse' && e.button === 0 && mode === 'playing') {
+          triggerBoost();
+        }
+      });
+
+      canvas.addEventListener('pointerleave', () => {
+        pointer.active = false;
+      });
+
+      window.addEventListener('keydown', (e) => {
+        keys.add(e.code);
+        if (e.code === 'Space') {
+          e.preventDefault();
+          if (mode === 'playing') triggerBoost();
+          else if (mode === 'menu' || mode === 'gameover') resetWorld(true);
+          else if (mode === 'paused') togglePause();
+        } else if (e.code === 'KeyP' || e.code === 'Escape') {
+          if (mode === 'playing' || mode === 'paused') togglePause();
+        } else if (e.code === 'KeyR') {
+          resetWorld(true);
+          btnPause.textContent = 'Pause';
+        } else if (e.code === 'Enter' && (mode === 'menu' || mode === 'gameover')) {
+          resetWorld(true);
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        keys.delete(e.code);
+      });
+
+      btnPlay.addEventListener('click', () => {
+        if (mode === 'paused') togglePause();
+        else { btnPause.textContent = 'Pause'; resetWorld(true); }
+      });
+
+      btnPause.addEventListener('click', () => {
+        if (mode === 'playing' || mode === 'paused') togglePause();
+      });
+
+      btnRestart.addEventListener('click', () => {
+        btnPause.textContent = 'Pause';
+        resetWorld(true);
+      });
+
+      // Efficient Background Loop
+      let rafId = null;
+      let lastTs = 0;
+      let loopPausedByVisibility = false;
+
+      function frame(ts) {
+        if (loopPausedByVisibility) { rafId = null; return; }
+        if (!lastTs) lastTs = ts;
+        const dt = Math.min(0.05, (ts - lastTs) / 1000);
+        lastTs = ts;
+        if (mode !== 'paused') step(dt);
+        render();
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function startLoop() {
+        loopPausedByVisibility = false;
+        if (!rafId) { lastTs = 0; rafId = requestAnimationFrame(frame); }
+      }
+
+      function stopLoop() {
+        loopPausedByVisibility = true;
+        if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
+      }
+
+      if ('contentVisibility' in document.documentElement.style) {
+        shell.addEventListener('contentvisibilityautostatechange', (e) => {
+          if (e.skipped) stopLoop();
+          else startLoop();
+        });
+      } else {
+        new IntersectionObserver((entries) => {
+          if (entries[0]?.isIntersecting) startLoop();
+          else stopLoop();
+        }, { rootMargin: '100px' }).observe(shell);
+      }
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden) stopLoop();
+        else startLoop();
+      });
+
+      initStars();
+      resetWorld(false);
+      showOverlay('menu');
+      startLoop();
+    })();
+  </script>
+</body>
+</html>
